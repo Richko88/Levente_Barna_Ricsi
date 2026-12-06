@@ -45,4 +45,3 @@ const registrations = mysqlTable("registrations", {
 }));
 
 module.exports = { users, lessons, registrations };
-schema.js
