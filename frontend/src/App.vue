@@ -1,183 +1,207 @@
-<script setup>
-import HelloWorld from './components/HelloWorld.vue'
-import UserManager from './components/UserManager.vue'
-</script>
-
 <script>
+import Auth from "./components/Auth.vue";
+import LessonList from "./components/LessonList.vue";
+import MySchedule from "./components/MySchedule.vue";
+import AdminDashboard from "./components/AdminDashboard.vue";
+
 export default {
-  name: 'App',
+  name: "App",
+  components: { Auth, LessonList, MySchedule, AdminDashboard },
   data() {
     return {
-      projectName: import.meta.env.PROJECT_NAME || 'Full-Stack',
-      features: [
-        {
-          title: 'Simplified Single .env',
-          description: 'A minimal 7-line environment file syncs ports and database configuration across Vite, Express, Drizzle, and Docker.',
-          badge: 'Unified Config',
-        },
-        {
-          title: 'Bidirectional Port Pairing',
-          description: 'Frontend dev proxy syncs to BACKEND_PORT, while Express CORS automatically authorizes FRONTEND_PORT.',
-          badge: 'Auto-Synced Ports',
-        },
-        {
-          title: 'Vue 3 Options API',
-          description: 'Classic, familiar Options API (data, methods, mounted, props) combined with Tailwind CSS v4 styling.',
-          badge: 'Options API',
-        },
-        {
-          title: 'Drizzle ORM & MySQL',
-          description: 'Type-safe SQL schemas, automatic migrations, connection pooling via mysql2, and Drizzle Studio support.',
-          badge: 'Drizzle ORM',
-        },
-        {
-          title: 'Express 5 REST API',
-          description: 'Clean REST API routing, dynamic CORS resolution from FRONTEND_PORT, JSON handling, and health check endpoints.',
-          badge: 'Express v5',
-        },
-        {
-          title: 'Zero-Config Docker Compose',
-          description: 'Every container reads the exact same root .env file, with automatic Nginx proxy templating and MySQL healthchecks.',
-          badge: 'Docker Ready',
-        },
-      ],
+      token: localStorage.getItem("token") || "",
+      user: JSON.parse(localStorage.getItem("user") || "null"),
+      page: "lessons",
+      lessons: [],
+      registrations: [],
+      message: "",
+      messageType: "success",
+      loading: false
+    };
+  },
+  computed: {
+    isAdmin() {
+      return this.user && this.user.role === "admin";
     }
   },
-}
+  mounted() {
+    if (this.token) this.loadAllData();
+  },
+  methods: {
+    async apiRequest(url, options = {}) {
+      const response = await fetch(url, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
+          ...(options.headers || {})
+        }
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.message || "Hiba történt a kérés közben.");
+      }
+
+      return result;
+    },
+    showMessage(message, type = "success") {
+      this.message = message;
+      this.messageType = type;
+    },
+    async handleAuth(result) {
+      this.token = result.token;
+      this.user = result.user;
+      localStorage.setItem("token", result.token);
+      localStorage.setItem("user", JSON.stringify(result.user));
+      this.showMessage(result.message);
+      await this.loadAllData();
+    },
+    async loadAllData() {
+      this.loading = true;
+      try {
+        const lessonResult = await this.apiRequest("/api/lessons");
+        this.lessons = lessonResult.lessons;
+
+        if (!this.isAdmin) {
+          const registrationResult = await this.apiRequest("/api/registrations/my");
+          this.registrations = registrationResult.registrations;
+        } else {
+          this.registrations = [];
+        }
+      } catch (error) {
+        this.showMessage(error.message, "error");
+        if (error.message.includes("be kell jelentkezned") || error.message.includes("lejárt")) {
+          this.logout();
+        }
+      } finally {
+        this.loading = false;
+      }
+    },
+    async registerLesson(lessonId) {
+      try {
+        const result = await this.apiRequest(`/api/registrations/${lessonId}`, { method: "POST" });
+        this.showMessage(result.message);
+        await this.loadAllData();
+      } catch (error) {
+        this.showMessage(error.message, "error");
+      }
+    },
+    async cancelRegistration(registrationId) {
+      if (!confirm("Biztosan vissza szeretnéd mondani ezt a jelentkezést?")) return;
+      try {
+        const result = await this.apiRequest(`/api/registrations/${registrationId}`, { method: "DELETE" });
+        this.showMessage(result.message);
+        await this.loadAllData();
+      } catch (error) {
+        this.showMessage(error.message, "error");
+      }
+    },
+    async createLesson(lessonData) {
+      try {
+        const result = await this.apiRequest("/api/lessons", {
+          method: "POST",
+          body: JSON.stringify(lessonData)
+        });
+        this.showMessage(result.message);
+        this.page = "lessons";
+        await this.loadAllData();
+      } catch (error) {
+        this.showMessage(error.message, "error");
+      }
+    },
+    async deleteLesson(lessonId) {
+      if (!confirm("Biztosan törlöd ezt az órát? A hozzá tartozó jelentkezések is törlődnek.")) return;
+      try {
+        const result = await this.apiRequest(`/api/lessons/${lessonId}`, { method: "DELETE" });
+        this.showMessage(result.message);
+        await this.loadAllData();
+      } catch (error) {
+        this.showMessage(error.message, "error");
+      }
+    },
+    isRegistered(lessonId) {
+      return this.registrations.some((registration) => registration.lessonId === lessonId);
+    },
+    logout() {
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+      this.token = "";
+      this.user = null;
+      this.lessons = [];
+      this.registrations = [];
+      this.page = "lessons";
+      this.showMessage("Sikeresen kijelentkeztél.");
+    }
+  }
+};
 </script>
 
-
 <template>
-  <div class="flex min-h-dvh flex-col justify-between px-6 py-10 sm:px-8 lg:px-12">
-    <!-- Navigation Header -->
-    <header class="mx-auto flex w-full max-w-6xl items-center justify-between">
-      <div class="flex items-center gap-3 font-semibold tracking-tight text-slate-900 dark:text-white">
-        <span class="inline-flex size-9 items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-emerald-400 shadow-sm dark:bg-slate-800">
-          FS
-        </span>
-        <div class="flex flex-col">
-          <span class="text-sm font-bold sm:text-base">Vue + Express + Drizzle</span>
-          <span class="font-mono text-[10px] text-slate-400 capitalize">{{ projectName }} Starter</span>
+  <div class="min-h-screen">
+    <header class="bg-[#172554] text-white shadow-lg">
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-5">
+        <div>
+          <div class="text-[10px] font-black uppercase tracking-[.28em] text-indigo-300">Iskolai nyílt nap</div>
+          <div class="mt-1 text-2xl font-black tracking-tight">Nyílt<span class="text-indigo-300">Óra</span></div>
+        </div>
+        <div v-if="user" class="flex items-center gap-3">
+          <div class="text-right">
+            <div class="text-sm font-bold">{{ user.name }}</div>
+            <div class="text-xs text-indigo-200">{{ isAdmin ? "Adminisztrátor" : "Látogató" }}</div>
+          </div>
+          <button @click="logout" class="rounded-xl border border-indigo-400/50 px-4 py-2 text-sm font-bold hover:bg-white/10">Kilépés</button>
         </div>
       </div>
-      <nav aria-label="Documentation links" class="flex flex-wrap items-center gap-3 text-xs font-medium sm:gap-5 sm:text-sm text-slate-600 dark:text-slate-400">
-        <a
-          href="https://vuejs.org"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="hover:text-emerald-600 dark:hover:text-emerald-400"
-        >
-          Vue (Options API)
-        </a>
-        <a
-          href="https://tailwindcss.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="hover:text-sky-500 dark:hover:text-sky-400"
-        >
-          Tailwind
-        </a>
-        <a
-          href="https://expressjs.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="hover:text-amber-500 dark:hover:text-amber-400"
-        >
-          Express
-        </a>
-        <a
-          href="https://orm.drizzle.team"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="hover:text-emerald-500 dark:hover:text-emerald-400"
-        >
-          Drizzle ORM
-        </a>
-      </nav>
     </header>
 
-    <!-- Main Content -->
-    <main class="mx-auto my-12 w-full max-w-6xl space-y-16">
-      <!-- Hero Section -->
-      <HelloWorld
-        title="Full-Stack Web Starter Template"
-        subtitle="A unified starter repository combining Vue 3 (Options API) and Tailwind CSS v4 on the frontend with Express 5, Drizzle ORM, and MySQL on the backend."
-      />
+    <main class="mx-auto max-w-6xl px-5 py-8 sm:py-10">
+      <div v-if="message" class="mb-6 flex items-start justify-between gap-3 rounded-xl px-4 py-3 text-sm font-bold"
+        :class="messageType === 'error' ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200' : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'">
+        <span>{{ message }}</span>
+        <button @click="message = ''" aria-label="Üzenet bezárása">×</button>
+      </div>
 
-      <!-- Interactive CRUD Demo Section -->
-      <UserManager />
+      <Auth v-if="!user" @authenticated="handleAuth" @notify="showMessage" />
 
-      <!-- Feature Grid -->
-      <section>
-        <div class="text-center">
-          <h2 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Architected for Rapid Full-Stack Development
-          </h2>
-          <p class="mt-2 text-sm text-slate-600 dark:text-slate-400">
-            A single, simplified .env configuration synchronizes the entire application across local development and Docker.
-          </p>
-        </div>
+      <template v-else>
+        <section class="mb-8">
+          <div class="text-xs font-black uppercase tracking-[.2em] text-indigo-600">Nyílt nap program</div>
+          <h1 class="mt-2 text-3xl font-black tracking-tight text-slate-900 sm:text-4xl">Ismerd meg leendő iskoládat!</h1>
+          <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-500">Böngéssz a meghirdetett tanórák között, és foglald le a helyed néhány kattintással.</p>
+        </section>
 
-        <div class="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          <article
-            v-for="feature in features"
-            :key="feature.title"
-            class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs transition hover:border-emerald-500/40 dark:border-slate-800 dark:bg-slate-900/70"
-          >
-            <span class="inline-block rounded-md bg-slate-100 px-2.5 py-1 font-mono text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-              {{ feature.badge }}
-            </span>
-            <h3 class="mt-4 text-base font-semibold text-slate-900 dark:text-white">
-              {{ feature.title }}
-            </h3>
-            <p class="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-              {{ feature.description }}
-            </p>
-          </article>
-        </div>
-      </section>
+        <nav class="mb-7 flex flex-wrap gap-2">
+          <button @click="page = 'lessons'" class="rounded-xl border px-4 py-2.5 text-sm font-extrabold"
+            :class="page === 'lessons' ? 'border-indigo-700 bg-indigo-700 text-white' : 'border-slate-200 bg-white text-slate-600'">
+            Meghirdetett órák
+          </button>
+          <button v-if="!isAdmin" @click="page = 'schedule'" class="rounded-xl border px-4 py-2.5 text-sm font-extrabold"
+            :class="page === 'schedule' ? 'border-indigo-700 bg-indigo-700 text-white' : 'border-slate-200 bg-white text-slate-600'">
+            Saját menetrendem
+          </button>
+          <button v-if="isAdmin" @click="page = 'admin'" class="rounded-xl border px-4 py-2.5 text-sm font-extrabold"
+            :class="page === 'admin' ? 'border-indigo-700 bg-indigo-700 text-white' : 'border-slate-200 bg-white text-slate-600'">
+            Órák kezelése
+          </button>
+        </nav>
 
-      <!-- Quick Command Cheat Sheet -->
-      <section class="rounded-3xl border border-slate-200/80 bg-slate-900 p-6 text-slate-200 shadow-md sm:p-8 dark:border-slate-800">
-        <h3 class="text-lg font-bold text-white">
-          Developer Quick Commands
-        </h3>
-        <p class="mt-1 text-xs text-slate-400">
-          Run these from the project root:
-        </p>
+        <LessonList v-if="page === 'lessons'" :lessons="lessons" :is-admin="isAdmin"
+          :is-registered="isRegistered" @register="registerLesson" @delete="deleteLesson" />
 
-        <div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 font-mono text-xs">
-          <div class="rounded-xl bg-slate-800/80 p-3.5 border border-slate-700/60">
-            <span class="text-emerald-400 font-semibold">npm run dev:backend / dev:frontend</span>
-            <p class="mt-1 text-slate-400">Runs API or Vite locally (or run docker:up to start all in 1 command)</p>
-          </div>
-          <div class="rounded-xl bg-slate-800/80 p-3.5 border border-slate-700/60">
-            <span class="text-sky-400 font-semibold">npm run db:push</span>
-            <p class="mt-1 text-slate-400">Synchronizes Drizzle schema directly to MySQL database</p>
-          </div>
-          <div class="rounded-xl bg-slate-800/80 p-3.5 border border-slate-700/60">
-            <span class="text-amber-400 font-semibold">npm run db:studio</span>
-            <p class="mt-1 text-slate-400">Launches Drizzle Studio visual web database GUI</p>
-          </div>
-          <div class="rounded-xl bg-slate-800/80 p-3.5 border border-slate-700/60">
-            <span class="text-purple-400 font-semibold">npm run docker:db</span>
-            <p class="mt-1 text-slate-400">Starts MySQL database container in background</p>
-          </div>
-          <div class="rounded-xl bg-slate-800/80 p-3.5 border border-slate-700/60">
-            <span class="text-rose-400 font-semibold">npm run docker:up</span>
-            <p class="mt-1 text-slate-400">Builds & runs entire stack (MySQL + API + Web) containerized</p>
-          </div>
-          <div class="rounded-xl bg-slate-800/80 p-3.5 border border-slate-700/60">
-            <span class="text-teal-400 font-semibold">npm run docker:db:push</span>
-            <p class="mt-1 text-slate-400">Pushes Drizzle schema inside running Docker containers</p>
-          </div>
-        </div>
-      </section>
+        <MySchedule v-if="page === 'schedule' && !isAdmin" :registrations="registrations"
+          @cancel="cancelRegistration" />
+
+        <AdminDashboard v-if="page === 'admin' && isAdmin" :lessons="lessons"
+          @create="createLesson" @delete="deleteLesson" />
+
+        <div v-if="loading" class="mt-5 text-center text-sm text-slate-400">Adatok betöltése...</div>
+      </template>
     </main>
 
-    <!-- Footer -->
-    <footer class="mx-auto w-full max-w-6xl border-t border-slate-200/80 pt-6 text-center text-xs text-slate-500 dark:border-slate-800/80 dark:text-slate-400">
-      <p>Full-Stack Starter Template &bull; Vue 3 (Options API), Tailwind CSS v4, Express 5, Drizzle ORM &amp; MySQL. Customize freely.</p>
+    <footer class="mt-12 border-t border-slate-200 bg-white px-5 py-6 text-center text-xs text-slate-400">
+      NyíltÓra · Nyílt Nap Óralátogatás Regisztrációs Rendszer
     </footer>
   </div>
 </template>
